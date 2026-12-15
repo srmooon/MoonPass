@@ -96,7 +96,7 @@ fn pick_conf() -> bool {
         Ok(text) if text.contains("[Peer]") && text.contains("PrivateKey") => {
             if std::fs::write(conf_path(), text).is_ok() {
                 log(format!("conf escolhido: {}", file.display()));
-                toast("MoonPass 🌙", "Arquivo .conf salvo! Agora e so apertar Ctrl+Alt+M antes de entrar na call.");
+                toast("MoonPass 🌙", "Arquivo .conf salvo! Agora e so clicar na lua > Ligar a lua (ou o atalho) antes de entrar na call.");
                 return true;
             }
             toast("MoonPass", "Nao consegui salvar o arquivo .conf.");
@@ -132,7 +132,7 @@ fn main() {
 
     // Menu da bandeja.
     let status_item = MenuItem::new("🌙 Lua desligada", false, None);
-    let enter_item = MenuItem::new("Ligar a lua  (Ctrl+Alt+M)", true, None);
+    let enter_item = MenuItem::new("Ligar a lua", true, None);
     let off_item = MenuItem::new("Desligar agora", false, None);
     let keep_item = CheckMenuItem::new("Manter ligada a call toda", true, settings.keep_on_whole_call, None);
     let conf_item = MenuItem::new("Escolher arquivo .conf...", true, None);
@@ -168,13 +168,31 @@ fn main() {
             let _ = proxy.send_event(UserEvent::Menu(e));
         }));
     }
+    // Primeiro atalho livre da lista (outro programa pode ja usar o Ctrl+Alt+M).
     let hotkeys = GlobalHotKeyManager::new().ok();
-    let hotkey = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM);
+    let candidates = [
+        (Modifiers::CONTROL | Modifiers::ALT, Code::KeyM, "Ctrl+Alt+M"),
+        (Modifiers::CONTROL | Modifiers::ALT, Code::KeyL, "Ctrl+Alt+L"),
+        (Modifiers::CONTROL | Modifiers::SHIFT | Modifiers::ALT, Code::KeyM, "Ctrl+Shift+Alt+M"),
+        (Modifiers::CONTROL | Modifiers::ALT, Code::F9, "Ctrl+Alt+F9"),
+    ];
+    let mut hotkey_label = String::new();
     if let Some(m) = &hotkeys {
-        if m.register(hotkey).is_err() {
-            log("atalho Ctrl+Alt+M ja em uso por outro programa");
+        for (mods, code, label) in candidates {
+            if m.register(HotKey::new(Some(mods), code)).is_ok() {
+                hotkey_label = label.to_string();
+                break;
+            }
+            log(format!("atalho {label} ja em uso por outro programa"));
         }
     }
+    if !hotkey_label.is_empty() {
+        log(format!("atalho: {hotkey_label}"));
+    }
+    let with_key = move |text: &str| {
+        if hotkey_label.is_empty() { text.to_string() } else { format!("{text}  ({hotkey_label})") }
+    };
+    enter_item.set_text(with_key("Ligar a lua"));
     {
         let proxy = proxy.clone();
         GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
@@ -201,7 +219,7 @@ fn main() {
                 let _ = tray.set_tooltip(Some(format!("MoonPass — {}", s.text)));
                 status_item.set_text(format!("🌙 {}", s.text));
                 off_item.set_enabled(s.tunnel_on);
-                enter_item.set_text(if s.tunnel_on { "Reconectar pela lua  (Ctrl+Alt+M)" } else { "Ligar a lua  (Ctrl+Alt+M)" });
+                enter_item.set_text(with_key(if s.tunnel_on { "Reconectar pela lua" } else { "Ligar a lua" }));
                 if let Some((t, b)) = s.toast {
                     toast(&t, &b);
                 }

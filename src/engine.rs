@@ -160,10 +160,9 @@ impl<F: Fn(Status)> Engine<F> {
 
     /// Heuristica: o Discord ja esta em call? (tem socket UDP nas threads de midia alem do QUIC)
     fn voice_sockets_hint(&self, procs: &discord::DiscordProcs) -> bool {
-        // Sem baseline confiavel aqui; o Discord parado em call tem a voz em UDP nos processos de midia.
-        // Fora de call o renderer pode ter alguns sockets ociosos, entao so contamos como call se houver
-        // trafego de voz: aproximamos por "mais de 3 sockets", calibrado no Windows 11 com o Discord estavel.
-        net::udp_sockets(&procs.media).len() > 3
+        // Medido no Windows 11 (Discord 1.0.9274): fora de call o renderer nao tem nenhum socket UDP;
+        // a voz abre 1 e cada live (transmitir/assistir) abre mais 1, todos no renderer.
+        !net::udp_sockets(&procs.media).is_empty()
     }
 
     fn wait_discord_settled(&mut self) {
@@ -220,7 +219,8 @@ impl<F: Fn(Status)> Engine<F> {
                     return;
                 }
                 let current = net::udp_sockets(&procs.media);
-                let new: Vec<&String> = current.difference(&self.baseline).collect();
+                let mut new: Vec<&String> = current.difference(&self.baseline).collect();
+                new.sort();
                 // Sockets que sumiram do baseline (ex.: QUIC/renderer reciclado) nao contam.
                 let msg = format!("udp: {} atuais, {} novos {:?}", current.len(), new.len(), new);
                 if msg != self.last_log {
@@ -277,7 +277,7 @@ impl<F: Fn(Status)> Engine<F> {
 
     fn baseline_has_voice(&self) -> bool {
         // Quando o MoonPass foi ligado com a pessoa ja na call, a voz ja esta no baseline.
-        self.baseline.len() > 3
+        !self.baseline.is_empty()
     }
 }
 

@@ -194,12 +194,6 @@ impl Tunnel {
             log("WireSock parado");
         }
     }
-
-    /// O WireSock ja recebeu dados do servidor (handshake feito)?
-    pub fn handshake_seen(&self) -> bool {
-        let text = fs::read_to_string(crate::config::app_dir().join("wiresock.log")).unwrap_or_default().to_lowercase();
-        text.contains("handshake") && (text.contains("response") || text.contains("complete") || text.contains("received"))
-    }
 }
 
 impl Drop for Tunnel {
