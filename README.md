@@ -50,3 +50,9 @@ O executável sai em `target\release\moonpass.exe`. Configurações e logs ficam
 
 Inspirado na pesquisa do projeto [GoLiveBypass](https://github.com/bezumiya/GoLiveBypass), que descobriu
 como o bloqueio funciona. O MoonPass é uma implementação própria, do zero.
+
+## Licença
+
+**Todos os direitos reservados.** O código está público só para leitura: não é permitido copiar,
+modificar, reutilizar em outros projetos, redistribuir nem usar sem autorização de srmoon.
+Veja o arquivo [LICENSE](LICENSE).
