@@ -148,26 +148,27 @@ impl<F: Fn(Status)> Engine<F> {
         if let Err(e) = tunnel::write_profile(&discord::tunnel_apps()) {
             return self.fail(&e);
         }
-        // Discord aberto e fora de call: reinicia dentro da lua (o jeito mais garantido de a
-        // conexao principal dele ja nascer pelo Chile). Em call: nao derruba a call, so
-        // reconecta as conexoes dele pela lua.
-        let restart = !procs.all.is_empty() && !in_call_now;
-        if restart {
-            self.send(MoonColor::On, "Reabrindo o Discord pela lua...", None);
-            discord::kill();
-        }
         if let Err(e) = self.tunnel.start(&exe) {
-            if restart {
-                discord::launch_unelevated();
-            }
             return self.fail(&e);
         }
         self.phase = Phase::Ready { since: Instant::now() };
-        if procs.all.is_empty() || restart {
+        if procs.all.is_empty() {
             discord::launch_unelevated();
             self.wait_discord_settled();
         } else {
+            // Discord aberto: derruba as conexoes IPv4 dele e da Ctrl+R, para tudo (inclusive o que
+            // estiver em IPv6) reconectar ja pela lua. Sem janela para o Ctrl+R (Discord na bandeja)
+            // e fora de call, reabre o Discord inteiro.
             self.reconnect_through_tunnel(false);
+            self.send(MoonColor::On, "Recarregando o Discord pela lua (Ctrl+R)...", None);
+            if discord::reload() {
+                std::thread::sleep(Duration::from_secs(5));
+            } else if !in_call_now {
+                self.send(MoonColor::On, "Reabrindo o Discord pela lua...", None);
+                discord::kill();
+                discord::launch_unelevated();
+                self.wait_discord_settled();
+            }
         }
         self.baseline = discord::processes().media.iter().copied().collect::<HashSet<u32>>().pipe(|m| net::udp_sockets(&m));
         if in_call_now {
@@ -241,7 +242,12 @@ impl<F: Fn(Status)> Engine<F> {
         log(format!("IP da lua: {:?}", self.exit_ip));
     }
 
-    fn via_moon(&self, ip: &str) -> bool {
+    /// A conexao passou pela lua? O Discord classico informa o IP; o novo (phoenix) nao, entao vale
+    /// o estado do tunel na hora (ip vazio).
+    fn via_moon(&self, ip: &str, tunnel_up: bool) -> bool {
+        if ip.is_empty() {
+            return tunnel_up;
+        }
         self.exit_ip.as_deref().map(|e| e == ip).unwrap_or(true)
     }
 
@@ -273,6 +279,7 @@ impl<F: Fn(Status)> Engine<F> {
 
     fn handle_log(&mut self) {
         let events = self.logtail.poll();
+        let tunnel_up = self.tunnel.is_up();
         for ev in events {
             log(format!("log do Discord: {ev:?}"));
             let now = Instant::now();
@@ -280,7 +287,7 @@ impl<F: Fn(Status)> Engine<F> {
                 LogEvent::VoiceConnected(ip) => {
                     self.voice_active = true;
                     self.voice_ended_at = None;
-                    if matches!(self.phase, Phase::Ready { .. }) && self.via_moon(&ip) {
+                    if matches!(self.phase, Phase::Ready { .. }) && self.via_moon(&ip, tunnel_up) {
                         self.phase = Phase::InCall { since: now };
                         self.send(MoonColor::On, "Na call pela lua — abra ou assista a live", None);
                     }
@@ -292,7 +299,7 @@ impl<F: Fn(Status)> Engine<F> {
                 }
                 LogEvent::StreamConnected(ip) => match self.phase {
                     Phase::Ready { .. } | Phase::InCall { .. } => {
-                        if self.via_moon(&ip) {
+                        if self.via_moon(&ip, tunnel_up) {
                             self.phase = Phase::Streaming { since: now };
                             self.send(MoonColor::On, "Live conectando pela lua...", None);
                         } else {
@@ -300,7 +307,7 @@ impl<F: Fn(Status)> Engine<F> {
                         }
                     }
                     Phase::Off => {
-                        if self.settings.auto_rearm && !self.via_moon(&ip) && conf_path().exists() {
+                        if self.settings.auto_rearm && !self.via_moon(&ip, tunnel_up) && conf_path().exists() {
                             self.rearm(&ip);
                         }
                     }
@@ -350,7 +357,7 @@ impl<F: Fn(Status)> Engine<F> {
                 }
                 // Com o log do Discord disponivel, ele manda (e preciso). A contagem de sockets e so
                 // reserva: ao reconectar o Discord pela lua a voz troca de socket e pareceria uma live.
-                let sockets_mode = !self.logtail.available();
+                let sockets_mode = !self.logtail.available(procs.exes.iter().any(|e| e.to_string_lossy().to_lowercase().contains("phoenix")));
                 match self.phase {
                     Phase::Ready { since } if !sockets_mode => {
                         if since.elapsed() > Duration::from_secs(self.settings.idle_timeout_min * 60) {

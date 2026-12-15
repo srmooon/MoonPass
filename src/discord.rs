@@ -93,11 +93,96 @@ pub fn tunnel_apps() -> Vec<String> {
     if let Some(exe) = installed_exe() {
         push(exe);
     }
+    // Discord novo (phoenix-2.x): o app e o processo de midia dele.
+    if let Ok(entries) = std::fs::read_dir(local_appdata().join("Discord")) {
+        for e in entries.flatten() {
+            let dir = e.path();
+            if dir.file_name().map(|n| n.to_string_lossy().starts_with("phoenix-")).unwrap_or(false) {
+                for name in ["Discord.exe", "discord_media.exe"] {
+                    if dir.join(name).exists() {
+                        push(dir.join(name));
+                    }
+                }
+            }
+        }
+    }
     let upd = update_exe();
     if upd.exists() {
         push(upd);
     }
     out
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn EnumWindows(cb: extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+    fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+    fn IsWindowVisible(hwnd: isize) -> i32;
+    fn IsIconic(hwnd: isize) -> i32;
+    fn GetWindowTextLengthW(hwnd: isize) -> i32;
+    fn GetForegroundWindow() -> isize;
+    fn SetForegroundWindow(hwnd: isize) -> i32;
+    fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
+    fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
+}
+
+struct FindCtx {
+    pids: HashSet<u32>,
+    found: isize,
+}
+
+extern "system" fn find_cb(hwnd: isize, lparam: isize) -> i32 {
+    let ctx = unsafe { &mut *(lparam as *mut FindCtx) };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    if ctx.pids.contains(&pid) && unsafe { IsWindowVisible(hwnd) } != 0 && unsafe { GetWindowTextLengthW(hwnd) } > 0 {
+        ctx.found = hwnd;
+        return 0;
+    }
+    1
+}
+
+/// Recarrega o Discord (Ctrl+R) para todas as conexoes dele nascerem de novo, ja pela lua.
+/// Devolve false se nao achou a janela (ex.: Discord minimizado na bandeja).
+pub fn reload() -> bool {
+    let procs = processes();
+    let mut ctx = FindCtx { pids: procs.all, found: 0 };
+    unsafe { EnumWindows(find_cb, &mut ctx as *mut FindCtx as isize) };
+    if ctx.found == 0 {
+        log("Ctrl+R: janela do Discord nao encontrada (talvez na bandeja)");
+        return false;
+    }
+    const VK_CONTROL: u8 = 0x11;
+    const VK_MENU: u8 = 0x12;
+    const VK_R: u8 = 0x52;
+    const KEYUP: u32 = 2;
+    unsafe {
+        let previous = GetForegroundWindow();
+        if IsIconic(ctx.found) != 0 {
+            ShowWindow(ctx.found, 9); // SW_RESTORE
+        }
+        // Um Alt "falso" libera o SetForegroundWindow vindo de um app em segundo plano.
+        keybd_event(VK_MENU, 0, 0, 0);
+        keybd_event(VK_MENU, 0, KEYUP, 0);
+        SetForegroundWindow(ctx.found);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if GetForegroundWindow() != ctx.found {
+            log("Ctrl+R: o Windows nao deixou trazer o Discord para frente");
+            return false;
+        }
+        keybd_event(VK_CONTROL, 0, 0, 0);
+        keybd_event(VK_R, 0, 0, 0);
+        keybd_event(VK_R, 0, KEYUP, 0);
+        keybd_event(VK_CONTROL, 0, KEYUP, 0);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        if previous != 0 && previous != ctx.found {
+            keybd_event(VK_MENU, 0, 0, 0);
+            keybd_event(VK_MENU, 0, KEYUP, 0);
+            SetForegroundWindow(previous);
+        }
+    }
+    log("Ctrl+R enviado ao Discord");
+    true
 }
 
 pub fn is_running() -> bool {
