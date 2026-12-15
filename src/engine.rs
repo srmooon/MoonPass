@@ -2,6 +2,7 @@
 // e desliga sozinho. Roda numa thread propria; a bandeja so manda comandos e mostra o estado.
 use crate::config::{conf_path, log, Settings};
 use crate::discord;
+use crate::discord_log::{LogEvent, LogTail};
 use crate::icons::MoonColor;
 use crate::net;
 use crate::tunnel::{self, Tunnel};
@@ -48,11 +49,33 @@ pub struct Engine<F: Fn(Status)> {
     /// Sockets UDP do Discord que ja existiam antes da call (nao sao voz nem live).
     baseline: HashSet<String>,
     last_log: String,
+    /// Log do proprio Discord (call/live conectando e por qual IP).
+    logtail: LogTail,
+    /// IP do servidor da lua (como o Discord aparece quando passa por ela).
+    exit_ip: Option<String>,
+    voice_active: bool,
+    voice_ended_at: Option<Instant>,
+    last_rearm: Option<Instant>,
 }
 
 impl<F: Fn(Status)> Engine<F> {
     pub fn new(rx: Receiver<Cmd>, settings: Settings, notify: F) -> Self {
-        Engine { rx, notify, settings, tunnel: Tunnel::new(), phase: Phase::Off, baseline: HashSet::new(), last_log: String::new() }
+        let mut e = Engine {
+            rx,
+            notify,
+            settings,
+            tunnel: Tunnel::new(),
+            phase: Phase::Off,
+            baseline: HashSet::new(),
+            last_log: String::new(),
+            logtail: LogTail::new(),
+            exit_ip: None,
+            voice_active: false,
+            voice_ended_at: None,
+            last_rearm: None,
+        };
+        e.refresh_exit_ip();
+        e
     }
 
     fn send(&self, color: MoonColor, text: &str, toast: Option<(&str, &str)>) {
@@ -103,6 +126,7 @@ impl<F: Fn(Status)> Engine<F> {
             self.fail("Escolha o arquivo .conf no menu do MoonPass primeiro (Escolher .conf...).");
             return;
         }
+        self.refresh_exit_ip();
         if !matches!(self.phase, Phase::Off) {
             // Ja ligado: so reforca a reconexao do Discord pela lua.
             self.reconnect_through_tunnel(true);
@@ -202,8 +226,105 @@ impl<F: Fn(Status)> Engine<F> {
         }
     }
 
+    /// IP com que o Discord aparece quando passa pela lua (o do servidor no .conf).
+    fn refresh_exit_ip(&mut self) {
+        let text = std::fs::read_to_string(conf_path()).unwrap_or_default();
+        let endpoint = text
+            .lines()
+            .find(|l| l.trim().to_ascii_lowercase().starts_with("endpoint"))
+            .and_then(|l| l.splitn(2, '=').nth(1))
+            .map(|s| s.trim().to_string());
+        self.exit_ip = endpoint.and_then(|ep| {
+            use std::net::ToSocketAddrs;
+            ep.to_socket_addrs().ok()?.next().map(|a| a.ip().to_string())
+        });
+        log(format!("IP da lua: {:?}", self.exit_ip));
+    }
+
+    fn via_moon(&self, ip: &str) -> bool {
+        self.exit_ip.as_deref().map(|e| e == ip).unwrap_or(true)
+    }
+
+    /// Uma live conectou sem passar pela lua (lua desligada, ja na call): religa sozinho para a
+    /// proxima tentativa sair pelo Chile.
+    fn rearm(&mut self, ip: &str) {
+        if self.last_rearm.map(|t| t.elapsed() < Duration::from_secs(60)).unwrap_or(false) {
+            return;
+        }
+        self.last_rearm = Some(Instant::now());
+        log(format!("live conectou sem a lua (IP {ip}); religando a lua sozinho"));
+        let Some(exe) = tunnel::find_wiresock() else { return };
+        if let Err(e) = tunnel::write_profile(&discord::tunnel_apps()) {
+            return self.fail(&e);
+        }
+        if let Err(e) = self.tunnel.start(&exe) {
+            return self.fail(&e);
+        }
+        self.reconnect_through_tunnel(false);
+        let procs = discord::processes();
+        self.baseline = net::udp_sockets(&procs.media);
+        self.phase = Phase::InCall { since: Instant::now() };
+        self.send(
+            MoonColor::On,
+            "Lua religada — feche e abra a live de novo",
+            Some(("MoonPass 🌙 religuei a lua", "Essa live saiu sem a lua e pode ficar carregando. Ja religuei: feche a live e abra (ou assista) de novo.")),
+        );
+    }
+
+    fn handle_log(&mut self) {
+        let events = self.logtail.poll();
+        for ev in events {
+            log(format!("log do Discord: {ev:?}"));
+            let now = Instant::now();
+            match ev {
+                LogEvent::VoiceConnected(ip) => {
+                    self.voice_active = true;
+                    self.voice_ended_at = None;
+                    if matches!(self.phase, Phase::Ready { .. }) && self.via_moon(&ip) {
+                        self.phase = Phase::InCall { since: now };
+                        self.send(MoonColor::On, "Na call pela lua — abra ou assista a live", None);
+                    }
+                }
+                LogEvent::VoiceEnded => {
+                    // Pode ser so troca de canal: decide no tick, se a voz nao voltar em alguns segundos.
+                    self.voice_active = false;
+                    self.voice_ended_at = Some(now);
+                }
+                LogEvent::StreamConnected(ip) => match self.phase {
+                    Phase::Ready { .. } | Phase::InCall { .. } => {
+                        if self.via_moon(&ip) {
+                            self.phase = Phase::Streaming { since: now };
+                            self.send(MoonColor::On, "Live conectando pela lua...", None);
+                        } else {
+                            log(format!("live conectou com IP {ip} mesmo com a lua ligada"));
+                        }
+                    }
+                    Phase::Off => {
+                        if self.settings.auto_rearm && !self.via_moon(&ip) && conf_path().exists() {
+                            self.rearm(&ip);
+                        }
+                    }
+                    Phase::Streaming { .. } => {}
+                },
+                LogEvent::StreamStarting | LogEvent::StreamEnded => {}
+            }
+        }
+    }
+
     fn tick(&mut self) {
+        self.handle_log();
         let now = Instant::now();
+        // Saiu da call (a voz acabou e nao voltou em 10 s, entao nao foi troca de canal).
+        if let Some(t) = self.voice_ended_at {
+            if t.elapsed() > Duration::from_secs(10) {
+                self.voice_ended_at = None;
+                if !self.voice_active && matches!(self.phase, Phase::InCall { .. } | Phase::Streaming { .. }) {
+                    self.turn_off();
+                    self.send(MoonColor::Off, "Lua desligada (saiu da call)", Some(("MoonPass", "Voce saiu da call, desliguei a lua.")));
+                    return;
+                }
+            }
+        }
         match self.phase {
             Phase::Off => {}
             Phase::Ready { since } | Phase::InCall { since } | Phase::Streaming { since } => {

@@ -5,6 +5,7 @@
 
 mod config;
 mod discord;
+mod discord_log;
 mod engine;
 mod icons;
 mod net;

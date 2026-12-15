@@ -34,11 +34,13 @@ pub struct Settings {
     pub stream_settle_secs: u64,
     /// Minutos esperando entrar na call antes de desligar sozinho.
     pub idle_timeout_min: u64,
+    /// Religa a lua sozinho quando uma live conecta sem passar por ela (lua desligada, ja na call).
+    pub auto_rearm: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_whole_call: false, stream_settle_secs: 4, idle_timeout_min: 15 }
+        Settings { keep_on_whole_call: false, stream_settle_secs: 4, idle_timeout_min: 15, auto_rearm: true }
     }
 }
 
