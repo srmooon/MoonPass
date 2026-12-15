@@ -13,7 +13,7 @@ PRIMEIRA VEZ
 
 TODA VEZ QUE FOR USAR A TELA
 1. ANTES de entrar na call: clique na lua > "Ligar a lua" (ou use o atalho que aparece no menu).
-   O Discord vai fechar e reabrir sozinho (uns 10 segundos). A lua fica dourada.
+   O Discord recarrega sozinho (Ctrl+R, uns 5 segundos). A lua fica dourada.
 2. Entre na call e transmita ou assista a tela normalmente.
 3. Quando a live conectar, o MoonPass desliga a VPN sozinho (lua azul) e a call segue
    na sua internet normal, sem lag.
