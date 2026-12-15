@@ -1,0 +1,30 @@
+MoonPass 🌙 by srmoon
+Libera o Go Live (transmitir e assistir tela) do Discord passando pela lua (Chile).
+
+PRIMEIRA VEZ
+1. Coloque o MoonPass.exe numa pasta fixa (ex.: Documentos\MoonPass).
+2. Abra o MoonPass.exe. O Windows pode avisar:
+   - "O Windows protegeu o computador": clique em "Mais informacoes" > "Executar assim mesmo".
+   - "Deseja permitir que este app faca alteracoes?": clique em "Sim" (ele precisa disso para a VPN).
+3. Ele pede um arquivo .conf: escolha o arquivo com o SEU nome que o srmoon te mandou.
+   (Cada pessoa tem o seu .conf. Nao passe o seu pra ninguem.)
+4. Vai aparecer uma lua perto do relogio (talvez escondida na setinha ^).
+5. Clique na lua e marque "Iniciar com o Windows" para nao precisar abrir de novo.
+
+TODA VEZ QUE FOR USAR A TELA
+1. ANTES de entrar na call: clique na lua > "Ligar a lua" (ou use o atalho que aparece no menu).
+   O Discord vai fechar e reabrir sozinho (uns 10 segundos). A lua fica dourada.
+2. Entre na call e transmita ou assista a tela normalmente.
+3. Quando a live conectar, o MoonPass desliga a VPN sozinho (lua azul) e a call segue
+   na sua internet normal, sem lag.
+
+CORES DA LUA
+  cinza   = desligada
+  dourada = lua ligada (Discord passando pelo Chile)
+  azul    = live liberada, VPN ja desligada
+  vermelha = deu erro (aparece uma notificacao explicando)
+
+SE A LIVE CAIR QUANDO A LUA DESLIGAR
+  No menu da lua marque "Manter ligada a call toda". Ai a VPN so desliga quando voce sair da call.
+
+Problemas? Clique na lua > "Abrir pasta do MoonPass (logs)" e mande o arquivo moonpass.log pro srmoon.
