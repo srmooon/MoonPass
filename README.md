@@ -1,0 +1,52 @@
+# MoonPass 🌙
+
+**by srmoon** — libera o Go Live (transmitir e assistir tela) do Discord no Brasil passando pela lua.
+
+O MoonPass liga uma VPN WireGuard **só para o Discord** e **só na hora certa**: você liga a lua antes de
+entrar na call, o Discord reconecta por um servidor fora do Brasil, a live é liberada e, assim que ela
+conecta, o MoonPass desliga a VPN sozinho. A call continua na sua internet normal, sem lag.
+
+- Fica na bandeja do Windows, perto do relógio (uma lua que muda de cor).
+- Leve: escrito em Rust, sem navegador embutido (~2 MB, poucos MB de RAM).
+- O resto do computador (navegador, jogos) nunca passa pela VPN.
+
+## Como funciona
+
+1. **Ligar a lua** (menu da bandeja ou atalho): o MoonPass sobe o túnel WireGuard com filtro por
+   aplicativo (WireSock) valendo só para o `Discord.exe` e o `Update.exe`, e reabre o Discord já dentro
+   do túnel. Se você já estiver em call, ele só reconecta as conexões do Discord pelo túnel, sem tirar
+   você da call.
+2. Você entra na call e transmite ou assiste a tela. O Discord vê um IP de fora do Brasil e libera.
+3. O MoonPass acompanha as conexões de mídia do Discord (a voz abre uma, cada live abre outra). Quando a
+   live conecta e fica estável por alguns segundos, ele desliga o túnel.
+
+Opções no menu: **Manter ligada a call toda** (o túnel só desliga quando você sai da call),
+**Escolher arquivo .conf**, **Iniciar com o Windows** e a pasta de logs.
+
+## O que precisa
+
+- Windows 10/11 64 bits.
+- Um arquivo `.conf` WireGuard de um servidor **fora do Brasil**. Cada pessoa usa o seu próprio `.conf`.
+  O servidor precisa redirecionar o DNS do túnel para um resolvedor público (o DNS do provedor brasileiro
+  não responde consultas vindas de fora e o Discord fica carregando).
+- Na primeira vez o MoonPass baixa o **WireSock Secure Connect** do site oficial (wiresock.net), confere o
+  SHA-256 do instalador e instala em silêncio. É ele que faz o filtro por aplicativo.
+- Roda como administrador (o túnel e a reconexão do Discord precisam disso). Com "Iniciar com o Windows"
+  ele abre pelo Agendador de Tarefas, sem aviso a cada boot.
+
+## Compilar
+
+```powershell
+cargo build --release
+```
+
+O executável sai em `target\release\moonpass.exe`. Configurações e logs ficam em `%APPDATA%\MoonPass`.
+
+## Avisos
+
+- Usar VPN para contornar a restrição pode violar os Termos de Serviço do Discord. Use por sua conta.
+- O comportamento depende de como o Discord checa a região hoje e pode mudar a qualquer momento.
+- O `.conf` é a chave da sua VPN: não compartilhe.
+
+Inspirado na pesquisa do projeto [GoLiveBypass](https://github.com/bezumiya/GoLiveBypass), que descobriu
+como o bloqueio funciona. O MoonPass é uma implementação própria, do zero.

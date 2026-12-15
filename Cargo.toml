@@ -1,6 +1,6 @@
 [package]
 name = "moonpass"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "MoonPass by srmoon - libera o Go Live do Discord passando pela lua (VPN so pro Discord, so na hora certa)"
 build = "build.rs"
