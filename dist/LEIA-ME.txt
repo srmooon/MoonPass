@@ -18,6 +18,10 @@ TODA VEZ QUE FOR USAR A TELA
 3. Quando a live conectar, o MoonPass desliga a VPN sozinho (lua azul) e a call segue
    na sua internet normal, sem lag.
 
+SE A LUA RELIGAR SOZINHA (aviso "religuei a lua")
+  Acontece quando voce abre ou assiste outra live com a lua desligada. Feche a live e abra
+  (ou assista) de novo: agora ela passa pela lua e funciona.
+
 CORES DA LUA
   cinza   = desligada
   dourada = lua ligada (Discord passando pelo Chile)
