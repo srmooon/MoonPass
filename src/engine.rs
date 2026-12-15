@@ -248,7 +248,7 @@ impl<F: Fn(Status)> Engine<F> {
     /// Uma live conectou sem passar pela lua (lua desligada, ja na call): religa sozinho para a
     /// proxima tentativa sair pelo Chile.
     fn rearm(&mut self, ip: &str) {
-        if self.last_rearm.map(|t| t.elapsed() < Duration::from_secs(60)).unwrap_or(false) {
+        if self.last_rearm.map(|t| t.elapsed() < Duration::from_secs(10)).unwrap_or(false) {
             return;
         }
         self.last_rearm = Some(Instant::now());
@@ -348,7 +348,17 @@ impl<F: Fn(Status)> Engine<F> {
                     log(&msg);
                     self.last_log = msg;
                 }
+                // Com o log do Discord disponivel, ele manda (e preciso). A contagem de sockets e so
+                // reserva: ao reconectar o Discord pela lua a voz troca de socket e pareceria uma live.
+                let sockets_mode = !self.logtail.available();
                 match self.phase {
+                    Phase::Ready { since } if !sockets_mode => {
+                        if since.elapsed() > Duration::from_secs(self.settings.idle_timeout_min * 60) {
+                            self.turn_off();
+                            self.send(MoonColor::Off, "Lua desligada (ninguem entrou em call)", Some(("MoonPass", "Ninguem entrou em call, entao desliguei a lua.")));
+                        }
+                    }
+                    Phase::InCall { .. } if !sockets_mode => {}
                     Phase::Ready { since } => {
                         if new.len() >= 2 {
                             // Voz e live de uma vez (entrou ja assistindo/transmitindo).
@@ -375,7 +385,8 @@ impl<F: Fn(Status)> Engine<F> {
                     }
                     Phase::Streaming { since } => {
                         if self.settings.keep_on_whole_call {
-                            if new.is_empty() {
+                            // Com o log, a saida da call vem pelo VoiceEnded.
+                            if sockets_mode && new.is_empty() {
                                 self.turn_off();
                                 self.send(MoonColor::Off, "Lua desligada (saiu da call)", Some(("MoonPass", "Voce saiu da call, desliguei a lua.")));
                             }

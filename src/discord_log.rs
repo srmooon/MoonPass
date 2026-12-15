@@ -23,6 +23,8 @@ pub enum LogEvent {
 pub struct LogTail {
     path: PathBuf,
     pos: u64,
+    /// Data de criacao do arquivo: muda quando o Discord reinicia e comeca um log novo.
+    created: Option<std::time::SystemTime>,
     partial: Vec<u8>,
 }
 
@@ -34,14 +36,22 @@ impl LogTail {
             .join(r"discord\logs\discord-webrtc_0");
         // Comeca do fim: so interessa o que acontecer daqui pra frente.
         let pos = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        LogTail { path, pos, partial: Vec::new() }
+        let created = std::fs::metadata(&path).and_then(|m| m.created()).ok();
+        LogTail { path, pos, created, partial: Vec::new() }
+    }
+
+    /// O Discord grava esse log? (se nao, o MoonPass usa a contagem de sockets como reserva)
+    pub fn available(&self) -> bool {
+        self.path.exists()
     }
 
     pub fn poll(&mut self) -> Vec<LogEvent> {
         let mut events = Vec::new();
         let Ok(mut f) = File::open(&self.path) else { return events };
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-        if len < self.pos {
+        let created = f.metadata().and_then(|m| m.created()).ok();
+        if len < self.pos || created != self.created {
+            self.created = created;
             // O Discord girou o arquivo (o antigo virou _1): le o novo do comeco.
             self.pos = 0;
             self.partial.clear();
