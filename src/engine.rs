@@ -56,6 +56,9 @@ pub struct Engine<F: Fn(Status)> {
     voice_active: bool,
     voice_ended_at: Option<Instant>,
     last_rearm: Option<Instant>,
+    /// Telas que comecaram a conectar e ainda nao conectaram.
+    streams_pending: u32,
+    last_stream_start: Option<Instant>,
 }
 
 impl<F: Fn(Status)> Engine<F> {
@@ -73,6 +76,8 @@ impl<F: Fn(Status)> Engine<F> {
             voice_active: false,
             voice_ended_at: None,
             last_rearm: None,
+            streams_pending: 0,
+            last_stream_start: None,
         };
         e.refresh_exit_ip();
         e
@@ -119,6 +124,7 @@ impl<F: Fn(Status)> Engine<F> {
     fn turn_off(&mut self) {
         self.tunnel.stop();
         self.phase = Phase::Off;
+        self.streams_pending = 0;
     }
 
     fn enter(&mut self) {
@@ -297,7 +303,24 @@ impl<F: Fn(Status)> Engine<F> {
                     self.voice_active = false;
                     self.voice_ended_at = Some(now);
                 }
-                LogEvent::StreamConnected(ip) => match self.phase {
+                LogEvent::StreamConnected(ip) => {
+                    self.streams_pending = self.streams_pending.saturating_sub(1);
+                    self.on_stream_connected(ip, tunnel_up, now);
+                }
+                LogEvent::StreamStarting => {
+                    self.streams_pending += 1;
+                    self.last_stream_start = Some(now);
+                    if let Phase::Streaming { .. } = self.phase {
+                        self.phase = Phase::Streaming { since: now };
+                    }
+                }
+                LogEvent::StreamEnded => {}
+            }
+        }
+    }
+
+    fn on_stream_connected(&mut self, ip: String, tunnel_up: bool, now: Instant) {
+                match self.phase {
                     Phase::Ready { .. } | Phase::InCall { .. } => {
                         if self.via_moon(&ip, tunnel_up) {
                             self.phase = Phase::Streaming { since: now };
@@ -311,11 +334,17 @@ impl<F: Fn(Status)> Engine<F> {
                             self.rearm(&ip);
                         }
                     }
-                    Phase::Streaming { .. } => {}
-                },
-                LogEvent::StreamStarting | LogEvent::StreamEnded => {}
-            }
-        }
+                    Phase::Streaming { .. } => {
+                        // Mais uma tela conectou: segura a lua mais um pouco (gente abre varias de uma vez).
+                        self.phase = Phase::Streaming { since: now };
+                    }
+                }
+    }
+
+    /// Ainda tem tela conectando? (limite de 30 s, caso uma tentativa nunca conecte)
+    fn streams_still_connecting(&self) -> bool {
+        self.streams_pending > 0
+            && self.last_stream_start.map(|t| t.elapsed() < Duration::from_secs(30)).unwrap_or(false)
     }
 
     fn tick(&mut self) {
@@ -397,7 +426,7 @@ impl<F: Fn(Status)> Engine<F> {
                                 self.turn_off();
                                 self.send(MoonColor::Off, "Lua desligada (saiu da call)", Some(("MoonPass", "Voce saiu da call, desliguei a lua.")));
                             }
-                        } else if since.elapsed() >= Duration::from_secs(self.settings.stream_settle_secs) {
+                        } else if since.elapsed() >= Duration::from_secs(self.settings.stream_settle_secs) && !self.streams_still_connecting() {
                             self.tunnel.stop();
                             self.phase = Phase::Off;
                             log("live conectada; lua desligada, Discord na rede direta");

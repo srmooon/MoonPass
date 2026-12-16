@@ -40,7 +40,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { keep_on_whole_call: false, stream_settle_secs: 4, idle_timeout_min: 15, auto_rearm: true }
+        Settings { keep_on_whole_call: false, stream_settle_secs: 10, idle_timeout_min: 15, auto_rearm: true }
     }
 }
 
@@ -49,10 +49,15 @@ impl Settings {
         app_dir().join("settings.json")
     }
     pub fn load() -> Self {
-        fs::read_to_string(Self::path())
+        let mut s: Settings = fs::read_to_string(Self::path())
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Ate a 1.2.0 a espera era 4 s: pouco para quem abre varias telas seguidas.
+        if s.stream_settle_secs < 10 {
+            s.stream_settle_secs = 10;
+        }
+        s
     }
     pub fn save(&self) {
         if let Ok(s) = serde_json::to_string_pretty(self) {
