@@ -15,8 +15,6 @@ pub enum Cmd {
     Enter,
     /// Desligar agora.
     Off,
-    /// Configuracoes mudaram.
-    Settings(Settings),
     Quit,
 }
 
@@ -111,7 +109,6 @@ impl<F: Fn(Status)> Engine<F> {
                         self.send(MoonColor::Off, "Lua desligada", Some(("MoonPass", "Lua desligada. Discord na internet normal.")));
                     }
                 }
-                Ok(Cmd::Settings(s)) => self.settings = s,
                 Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => {
                     self.turn_off();
                     return;

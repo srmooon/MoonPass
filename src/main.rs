@@ -113,7 +113,7 @@ fn main() {
         return;
     }
     log("MoonPass iniciado");
-    let mut settings = Settings::load();
+    let settings = Settings::load();
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -135,7 +135,6 @@ fn main() {
     let status_item = MenuItem::new("🌙 Lua desligada", false, None);
     let enter_item = MenuItem::new("Ligar a lua", true, None);
     let off_item = MenuItem::new("Desligar agora", false, None);
-    let keep_item = CheckMenuItem::new("Manter ligada a call toda", true, settings.keep_on_whole_call, None);
     let conf_item = MenuItem::new("Escolher arquivo .conf...", true, None);
     let auto_item = CheckMenuItem::new("Iniciar com o Windows", true, autostart_enabled(), None);
     let folder_item = MenuItem::new("Abrir pasta do MoonPass (logs)", true, None);
@@ -147,7 +146,6 @@ fn main() {
         &enter_item,
         &off_item,
         &PredefinedMenuItem::separator(),
-        &keep_item,
         &conf_item,
         &auto_item,
         &folder_item,
@@ -230,10 +228,6 @@ fn main() {
                     let _ = tx.send(Cmd::Enter);
                 } else if e.id == off_item.id() {
                     let _ = tx.send(Cmd::Off);
-                } else if e.id == keep_item.id() {
-                    settings.keep_on_whole_call = keep_item.is_checked();
-                    settings.save();
-                    let _ = tx.send(Cmd::Settings(settings.clone()));
                 } else if e.id == conf_item.id() {
                     pick_conf();
                 } else if e.id == auto_item.id() {

@@ -20,8 +20,10 @@ conecta, o MoonPass desliga a VPN sozinho. A call continua na sua internet norma
 3. O MoonPass acompanha as conexões de mídia do Discord (a voz abre uma, cada live abre outra). Quando a
    live conecta e fica estável por alguns segundos, ele desliga o túnel.
 
-Opções no menu: **Manter ligada a call toda** (o túnel só desliga quando você sai da call),
-**Escolher arquivo .conf**, **Iniciar com o Windows** e a pasta de logs.
+Ele espera 10 segundos sem nenhuma tela nova antes de desligar (dá pra abrir várias telas seguidas),
+e religa sozinho se uma live conectar sem passar pela lua.
+
+Opções no menu: **Escolher arquivo .conf**, **Iniciar com o Windows** e a pasta de logs.
 
 ## O que precisa
 

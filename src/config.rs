@@ -57,12 +57,9 @@ impl Settings {
         if s.stream_settle_secs < 10 {
             s.stream_settle_secs = 10;
         }
+        // A opcao "Manter ligada a call toda" saiu na 1.2.2: a lua sempre desliga 10 s depois da ultima tela.
+        s.keep_on_whole_call = false;
         s
-    }
-    pub fn save(&self) {
-        if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(Self::path(), s);
-        }
     }
 }
 

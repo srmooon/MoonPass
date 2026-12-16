@@ -15,8 +15,9 @@ TODA VEZ QUE FOR USAR A TELA
 1. ANTES de entrar na call: clique na lua > "Ligar a lua" (ou use o atalho que aparece no menu).
    O Discord recarrega sozinho (Ctrl+R, uns 5 segundos). A lua fica dourada.
 2. Entre na call e transmita ou assista a tela normalmente.
-3. Quando a live conectar, o MoonPass desliga a VPN sozinho (lua azul) e a call segue
-   na sua internet normal, sem lag.
+3. Quando a live conectar, o MoonPass espera 10 segundos sem nenhuma tela nova e desliga
+   a VPN sozinho (lua azul). Pode abrir varias telas seguidas: cada uma segura a lua mais um pouco.
+   A call segue na sua internet normal, sem lag.
 
 SE A LUA RELIGAR SOZINHA (aviso "religuei a lua")
   Acontece quando voce abre ou assiste outra live com a lua desligada. Feche a live e abra
@@ -27,8 +28,5 @@ CORES DA LUA
   dourada = lua ligada (Discord passando pelo Chile)
   azul    = live liberada, VPN ja desligada
   vermelha = deu erro (aparece uma notificacao explicando)
-
-SE A LIVE CAIR QUANDO A LUA DESLIGAR
-  No menu da lua marque "Manter ligada a call toda". Ai a VPN so desliga quando voce sair da call.
 
 Problemas? Clique na lua > "Abrir pasta do MoonPass (logs)" e mande o arquivo moonpass.log pro srmoon.
