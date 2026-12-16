@@ -23,6 +23,9 @@ conecta, o MoonPass desliga a VPN sozinho. A call continua na sua internet norma
 Ele espera 10 segundos sem nenhuma tela nova antes de desligar (dá pra abrir várias telas seguidas),
 e religa sozinho se uma live conectar sem passar pela lua.
 
+**Atualização automática:** ao abrir e a cada 6 horas o MoonPass confere a release mais nova deste
+repositório; com um clique baixa o `MoonPass.exe`, confere o SHA-256 informado pelo GitHub e se reabre.
+
 Opções no menu: **Escolher arquivo .conf**, **Iniciar com o Windows** e a pasta de logs.
 
 ## O que precisa

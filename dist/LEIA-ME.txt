@@ -29,4 +29,8 @@ CORES DA LUA
   azul    = live liberada, VPN ja desligada
   vermelha = deu erro (aparece uma notificacao explicando)
 
+ATUALIZACOES
+  O MoonPass procura versao nova sozinho (ao abrir e a cada 6 horas). Quando tiver, aparece um
+  aviso: clique na lua > "Atualizar para a versao ...". Ele baixa, confere e reabre sozinho.
+
 Problemas? Clique na lua > "Abrir pasta do MoonPass (logs)" e mande o arquivo moonpass.log pro srmoon.
