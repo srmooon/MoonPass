@@ -150,11 +150,10 @@ pub fn delete_old_copies(extra: &[PathBuf]) -> usize {
     deleted
 }
 
-/// Se este arquivo e um MoonPass velho solto (nao o Setup), apaga ele depois que o processo sair.
+/// Se este arquivo e um MoonPass solto (o Setup ou um MoonPass.exe velho), apaga ele depois que o processo sair.
 fn delete_self_later() {
     let me = std::env::current_exe().unwrap_or_default();
-    let name = me.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if name.contains("setup") || inside_dev_project(&me) || running_installed() {
+    if inside_dev_project(&me) || running_installed() {
         return;
     }
     let cmd = format!("ping -n 4 127.0.0.1 >nul & del /f /q \"{}\"", me.display());

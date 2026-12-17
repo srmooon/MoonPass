@@ -35,8 +35,9 @@ CORES DA LUA
   vermelha = deu erro (aparece uma notificacao explicando)
 
 ATUALIZACOES
-  O MoonPass procura versao nova sozinho (ao abrir e a cada 6 horas). Quando tiver, aparece um
-  aviso: clique na lua > "Atualizar para a versao ...". Ele baixa, confere e reabre sozinho.
+  O MoonPass procura versao nova sozinho (ao abrir e a cada 1 hora) e se ATUALIZA SOZINHO,
+  sem clique, quando a lua estiver desligada (nunca no meio da call). Ele baixa, confere e reabre.
+  Tambem apaga sozinho o MoonPass-Setup.exe e copias antigas que tenham sobrado.
 
 DESINSTALAR
   Configuracoes do Windows > Aplicativos > Aplicativos instalados > MoonPass > Desinstalar.

@@ -178,6 +178,18 @@ fn fix_autostart_path() {
     }
 }
 
+/// Baixa e instala a versao nova numa thread; avisa o loop quando terminar.
+fn spawn_install(r: updater::Release, proxy: tao::event_loop::EventLoopProxy<UserEvent>) {
+    log(format!("atualizando sozinho para {}", r.version));
+    std::thread::spawn(move || {
+        let ev = match updater::install(&r) {
+            Ok(exe) => UserEvent::UpdateInstalled(exe),
+            Err(e) => UserEvent::UpdateFailed(e),
+        };
+        let _ = proxy.send_event(ev);
+    });
+}
+
 fn icon(color: MoonColor) -> Icon {
     Icon::from_rgba(moon_rgba(32, color), 32, 32).expect("icone")
 }
@@ -286,6 +298,16 @@ fn main() {
     if just_updated {
         toast("MoonPass 🌙 atualizado", &format!("Agora voce esta na versao {}.", updater::current_version()));
     }
+    // Faxina: apaga copias soltas do MoonPass que ainda tenham sobrado (Setup, versoes antigas).
+    if installer::running_installed() {
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            let n = installer::delete_old_copies(&[]);
+            if n > 0 {
+                log(format!("faxina: {n} copia(s) antiga(s) do MoonPass apagada(s)"));
+            }
+        });
+    }
     if args.iter().any(|a| a == "--installed") {
         toast("MoonPass 🌙 instalado", "Pronto! A lua fica perto do relogio e abre junto com o Windows.");
     }
@@ -384,7 +406,7 @@ fn main() {
         pick_conf();
     }
 
-    // Procura versao nova logo depois de abrir e depois a cada 6 horas.
+    // Procura versao nova logo depois de abrir e depois a cada 1 hora; instala sozinho.
     {
         let proxy = proxy.clone();
         std::thread::spawn(move || {
@@ -397,24 +419,37 @@ fn main() {
                     Ok(None) => {}
                     Err(e) => log(format!("checagem de atualizacao: {e}")),
                 }
-                std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+                std::thread::sleep(std::time::Duration::from_secs(3600));
             }
         });
     }
     let mut pending_update: Option<updater::Release> = None;
     let mut update_busy = false;
+    let mut tunnel_on_now = false;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let _keep_alive = (&hotkeys, &tray);
         match event {
             Event::UserEvent(UserEvent::UpdateAvailable(r)) => {
-                if pending_update.as_ref().map(|p| p.version != r.version).unwrap_or(true) {
+                let new_version = pending_update.as_ref().map(|p| p.version != r.version).unwrap_or(true);
+                if new_version {
                     log(format!("versao nova disponivel: {}", r.version));
-                    toast("MoonPass 🌙 versao nova", &format!("Tem a versao {} — clique na lua > Atualizar.", r.version));
                 }
                 update_item.set_text(format!("⬆ Atualizar para a versao {}", r.version));
-                pending_update = Some(r);
+                pending_update = Some(r.clone());
+                // Atualiza sozinho, sem clique; se a lua estiver ligada, espera ela desligar.
+                if !update_busy {
+                    if tunnel_on_now {
+                        if new_version {
+                            toast("MoonPass 🌙 versao nova", &format!("Tem a versao {} — atualizo sozinho quando a lua desligar.", r.version));
+                        }
+                    } else {
+                        update_busy = true;
+                        update_item.set_text(format!("Atualizando para {}...", r.version));
+                        spawn_install(r, proxy.clone());
+                    }
+                }
             }
             Event::UserEvent(UserEvent::UpdateNone(err)) => {
                 update_busy = false;
@@ -425,6 +460,8 @@ fn main() {
             }
             Event::UserEvent(UserEvent::UpdateFailed(e)) => {
                 update_busy = false;
+                // Nao fica tentando em loop: a proxima checagem (1 h) tenta de novo.
+                pending_update = None;
                 log(format!("atualizacao falhou: {e}"));
                 toast("MoonPass: atualizacao falhou", &e);
             }
@@ -441,6 +478,14 @@ fn main() {
                 let _ = tx.send(Cmd::Enter);
             }
             Event::UserEvent(UserEvent::Status(s)) => {
+                tunnel_on_now = s.tunnel_on;
+                if !s.tunnel_on && !update_busy {
+                    if let Some(r) = pending_update.clone() {
+                        update_busy = true;
+                        update_item.set_text(format!("Atualizando para {}...", r.version));
+                        spawn_install(r, proxy.clone());
+                    }
+                }
                 let _ = tray.set_icon(Some(icon(s.color)));
                 let _ = tray.set_tooltip(Some(format!("MoonPass — {}", s.text)));
                 status_item.set_text(format!("🌙 {}", s.text));
@@ -468,13 +513,7 @@ fn main() {
                     match pending_update.clone() {
                         Some(r) => {
                             update_item.set_text(format!("Atualizando para {}...", r.version));
-                            std::thread::spawn(move || {
-                                let ev = match updater::install(&r) {
-                                    Ok(exe) => UserEvent::UpdateInstalled(exe),
-                                    Err(e) => UserEvent::UpdateFailed(e),
-                                };
-                                let _ = proxy.send_event(ev);
-                            });
+                            spawn_install(r, proxy);
                         }
                         None => {
                             std::thread::spawn(move || {

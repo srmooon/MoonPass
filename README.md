@@ -33,8 +33,10 @@ desligando a lua cedo demais. Depois dos 20 segundos ela espera **10 segundos se
 antes de desligar (dá pra abrir várias telas seguidas), e religa sozinha se uma live conectar sem
 passar pela lua.
 
-**Atualização automática:** ao abrir e a cada 6 horas o MoonPass confere a release mais nova deste
-repositório; com um clique baixa o `MoonPass.exe`, confere o SHA-256 informado pelo GitHub e se reabre.
+**Atualização automática:** ao abrir e a cada 1 hora o MoonPass confere a release mais nova deste
+repositório e **se atualiza sozinho**, sem clique, quando a lua está desligada (nunca no meio da call):
+baixa o `MoonPass.exe`, confere o SHA-256 informado pelo GitHub e se reabre. Ao abrir, também apaga
+cópias soltas que tenham sobrado (inclusive o `MoonPass-Setup.exe`).
 
 Opções no menu: **Escolher arquivo .conf**, **Iniciar com o Windows** e a pasta de logs.
 
