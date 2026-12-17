@@ -24,25 +24,65 @@ pub enum LogEvent {
     StreamEnded,
 }
 
+fn modified(p: &PathBuf) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
 struct FileTail {
+    /// Lugares onde o Discord ja gravou esse log (ele muda de pasta entre versoes).
+    candidates: fn() -> Vec<PathBuf>,
     path: PathBuf,
     pos: u64,
     /// Data de criacao: muda quando o Discord comeca um arquivo novo (reiniciou ou girou o log).
     created: Option<SystemTime>,
     partial: Vec<u8>,
     parser: fn(&str) -> Option<LogEvent>,
+    last_pick: Option<std::time::Instant>,
 }
 
 impl FileTail {
-    fn new(path: PathBuf, parser: fn(&str) -> Option<LogEvent>) -> Self {
-        // Comeca do fim: so interessa o que acontecer daqui pra frente.
-        let meta = std::fs::metadata(&path).ok();
-        let pos = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-        let created = meta.and_then(|m| m.created().ok());
-        FileTail { path, pos, created, partial: Vec::new(), parser }
+    fn new(candidates: fn() -> Vec<PathBuf>, parser: fn(&str) -> Option<LogEvent>) -> Self {
+        let mut t = FileTail { candidates, path: PathBuf::new(), pos: 0, created: None, partial: Vec::new(), parser, last_pick: None };
+        t.pick();
+        t
+    }
+
+    /// Escolhe o arquivo: fica no atual enquanto ele estiver sendo escrito; troca para outro
+    /// candidato se o atual sumiu ou parou e o outro foi escrito mais recentemente.
+    fn pick(&mut self) {
+        self.last_pick = Some(std::time::Instant::now());
+        let cur_mod = modified(&self.path);
+        let best = (self.candidates)()
+            .into_iter()
+            .filter_map(|p| modified(&p).map(|m| (m, p)))
+            .max_by_key(|(m, _)| *m);
+        let Some((best_mod, best)) = best else { return };
+        if best == self.path {
+            return;
+        }
+        let stale = match cur_mod {
+            None => true,
+            Some(m) => m.elapsed().map(|e| e.as_secs() > 60).unwrap_or(false) && best_mod > m,
+        };
+        if stale {
+            crate::config::log(format!("lendo o log do Discord em {}", best.display()));
+            // Comeca do fim: so interessa o que acontecer daqui pra frente.
+            let meta = std::fs::metadata(&best).ok();
+            self.pos = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            self.created = meta.and_then(|m| m.created().ok());
+            self.partial.clear();
+            self.path = best;
+        }
+    }
+
+    fn exists(&self) -> bool {
+        self.path.is_file()
     }
 
     fn poll(&mut self, events: &mut Vec<LogEvent>) {
+        if self.last_pick.map(|t| t.elapsed().as_secs() >= 10).unwrap_or(true) {
+            self.pick();
+        }
         let Ok(mut f) = File::open(&self.path) else { return };
         let meta = f.metadata().ok();
         let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
@@ -88,22 +128,55 @@ pub struct LogTail {
     phoenix: FileTail,
 }
 
+fn env_dir(var: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Discord classico (e PTB/Canary): o console vai para discord-webrtc_0 e, nas versoes mais
+/// novas, tambem para renderer_js.log.
+fn classic_candidates() -> Vec<PathBuf> {
+    let roaming = env_dir("APPDATA");
+    let mut out = Vec::new();
+    for app in ["discord", "discordptb", "discordcanary"] {
+        out.push(roaming.join(app).join(r"logs\discord-webrtc_0"));
+        out.push(roaming.join(app).join(r"logs\renderer_js.log"));
+    }
+    out
+}
+
+/// Discord novo (phoenix): ja gravou em %LOCALAPPDATA%\Discord\phoenix\logs e, depois de mudar de
+/// pasta, em %LOCALAPPDATA%\Discord-PhoenixData\logs. Procura em qualquer pasta "Discord*".
+fn phoenix_candidates() -> Vec<PathBuf> {
+    let local = env_dir("LOCALAPPDATA");
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&local) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if !name.starts_with("discord") {
+                continue;
+            }
+            let dir = e.path();
+            out.push(dir.join(r"logs\libdiscord.log"));
+            out.push(dir.join(r"phoenix\logs\libdiscord.log"));
+        }
+    }
+    out
+}
+
 impl LogTail {
     pub fn new() -> Self {
-        let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
         LogTail {
-            classic: FileTail::new(roaming.join(r"discord\logs\discord-webrtc_0"), parse_classic),
-            phoenix: FileTail::new(local.join(r"Discord\phoenix\logs\libdiscord.log"), parse_phoenix),
+            classic: FileTail::new(classic_candidates, parse_classic),
+            phoenix: FileTail::new(phoenix_candidates, parse_phoenix),
         }
     }
 
     /// O Discord em uso grava o log dele? (se nao, o MoonPass usa a contagem de sockets como reserva)
     pub fn available(&self, phoenix_running: bool) -> bool {
         if phoenix_running {
-            self.phoenix.path.exists()
+            self.phoenix.exists()
         } else {
-            self.classic.path.exists()
+            self.classic.exists()
         }
     }
 
@@ -128,7 +201,8 @@ fn address(line: &str) -> Option<String> {
 
 /// Discord classico: linhas "JS console: [...]".
 pub fn parse_classic(line: &str) -> Option<LogEvent> {
-    if !line.contains("JS console:") {
+    // discord-webrtc_0 tem "JS console: [...]"; o renderer_js.log tem "[info]  [...]" (mesmo texto depois).
+    if !line.contains("Connection(") {
         return None;
     }
     if line.contains("[Connection(stream)] Connected with local address") {
@@ -217,5 +291,22 @@ mod tests {
         assert_eq!(parse_phoenix(l), Some(LogEvent::VoiceEnded));
         let l = r#"{"v":1,"timestamp":"2026-12-14T19:34:29.795Z","level":"INFO","target":"discord_desktop_voice::voice::milestones","message":"stream state","fields":{"stream":"guild:1:2:3","before":"None","now":"Some(Connecting)","milestone":"stream watch: state"},"feature":"libdiscord-platform","thread":"main"}"#;
         assert_eq!(parse_phoenix(l), Some(LogEvent::StreamStarting));
+    }
+}
+
+#[cfg(test)]
+mod tests_renderer {
+    use super::*;
+
+    #[test]
+    fn renderer_js_lines() {
+        let l = "[2026-12-16 21:27:15.694] [info]  [Connection(stream)] Connected with local address 24.125.169.198:53333 and protocol: udp";
+        assert_eq!(parse_classic(l), Some(LogEvent::StreamConnected("24.125.169.198".into())));
+        let l = "[2026-12-16 21:27:14.955] [info]  [RTCConnection(1582946449518497933, stream)] RTC connection state: AWAITING_ENDPOINT => CONNECTING";
+        assert_eq!(parse_classic(l), Some(LogEvent::StreamStarting));
+        let l = "[2026-12-16 21:28:54.089] [info]  [RTCConnection(1582946449518497933, stream)] RTC connection state: RTC_DISCONNECTED => DISCONNECTED";
+        assert_eq!(parse_classic(l), Some(LogEvent::StreamEnded));
+        let l = "[2026-12-16 21:31:28.259] [info]  [RTCControlSocket(stream)] Sending heartbeat with last received sequence number: 109";
+        assert_eq!(parse_classic(l), None);
     }
 }
