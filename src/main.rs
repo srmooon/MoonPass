@@ -295,6 +295,13 @@ fn main() {
     updater::cleanup();
     fix_autostart_path();
     log(format!("MoonPass {} iniciado", updater::current_version()));
+    if just_updated && installer::running_installed() {
+        // Atualizou sozinho: apaga as sobras da versao antiga e refaz atalhos/registro com a versao nova
+        // (o "Iniciar com o Windows" so volta se ja estava ligado).
+        let had_autostart = autostart_enabled();
+        installer::wipe_old_version_files();
+        installer::finish_install(had_autostart);
+    }
     if just_updated {
         toast("MoonPass 🌙 atualizado", &format!("Agora voce esta na versao {}.", updater::current_version()));
     }

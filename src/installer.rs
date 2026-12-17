@@ -103,7 +103,9 @@ pub fn find_old_copies(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() && depth > 0 && !ft.is_symlink() {
             let n = e.file_name().to_string_lossy().to_lowercase();
-            if n.starts_with('.') || n == "appdata" || n == "node_modules" || n == "target" {
+            // Varre tudo (inclusive AppData\Temp, onde navegador e zip deixam copias), menos pastas de
+            // codigo e de sistema que nunca teriam o MoonPass.
+            if n.starts_with('.') || n == "node_modules" || n == "target" || n == "windowsapps" || n == "$recycle.bin" {
                 continue;
             }
             find_old_copies(&p, depth - 1, out);
@@ -119,18 +121,14 @@ pub fn delete_old_copies(extra: &[PathBuf]) -> usize {
     let me = std::env::current_exe().unwrap_or_default();
     let keep = installed_exe();
     let mut found = extra.to_vec();
-    let h = home();
-    for (dir, depth) in [
-        (h.join("Downloads"), 3),
-        (h.join("Desktop"), 3),
-        (h.join("Documents"), 4),
-        (h.join(r"OneDrive\Desktop"), 3),
-        (h.join(r"OneDrive\Documents"), 4),
-        (h.join(r"OneDrive\Área de Trabalho"), 3),
-        (h.join(r"OneDrive\Documentos"), 4),
-        (h.clone(), 0),
-    ] {
-        find_old_copies(&dir, depth, &mut found);
+    // A pasta do usuario inteira (Downloads, Area de Trabalho, Documentos, OneDrive, AppData\Temp...)
+    // e a raiz dos outros discos (D:, E:...), onde tem gente que guarda downloads.
+    find_old_copies(&home(), 10, &mut found);
+    for letter in b'D'..=b'Z' {
+        let root = PathBuf::from(format!("{}:\\", letter as char));
+        if root.is_dir() {
+            find_old_copies(&root, 3, &mut found);
+        }
     }
     found.sort();
     found.dedup();
@@ -148,6 +146,43 @@ pub fn delete_old_copies(extra: &[PathBuf]) -> usize {
         }
     }
     deleted
+}
+
+/// Apaga tudo o que versoes antigas deixaram, menos o .conf (a chave da VPN de cada um):
+/// configuracoes velhas, perfil/log antigos da VPN, logs antigos, sobras de atualizacao,
+/// atalhos "MoonPass*" que nao sao os da versao instalada e a tarefa auxiliar antiga.
+pub fn wipe_old_version_files() {
+    let dir = crate::config::app_dir();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            // So o .conf da lua (a chave da VPN de cada um) fica.
+            if name == "lua.conf" {
+                continue;
+            }
+            let p = e.path();
+            let ok = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            log(format!("sobra de versao antiga apagada: {} ({})", p.display(), if ok.is_ok() { "ok" } else { "falhou" }));
+        }
+    }
+    // Sobras de atualizacao na pasta instalada.
+    for f in ["MoonPass.old.exe", "MoonPass.new.exe"] {
+        let _ = std::fs::remove_file(install_dir().join(f));
+    }
+    // Atalhos antigos (ex.: "MoonPass (1).lnk", ou apontando pra uma copia em Downloads).
+    let start_menu = start_menu_lnk().parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    for d in [desktop_dir(), home().join("Desktop"), start_menu] {
+        if let Ok(entries) = std::fs::read_dir(&d) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                if name.starts_with("moonpass") && name.ends_with(".lnk") && !name.contains("admin") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+    // Tarefa auxiliar que versoes antigas usavam pra abrir o Discord.
+    let _ = Command::new("schtasks").args(["/Delete", "/F", "/TN", "MoonPassAbrirDiscord"]).creation_flags(NO_WINDOW).output();
 }
 
 /// Se este arquivo e um MoonPass solto (o Setup ou um MoonPass.exe velho), apaga ele depois que o processo sair.
@@ -187,11 +222,30 @@ pub fn install(silent: bool, old_task_exe: Option<PathBuf>) -> Result<PathBuf, S
     }
     std::fs::copy(&me, &target).map_err(|e| format!("nao consegui copiar o MoonPass: {e}"))?;
 
-    // Iniciar com o Windows apontando pra versao instalada.
-    let _ = Command::new("schtasks")
-        .args(["/Create", "/F", "/TN", "MoonPass", "/TR", &format!("\"{}\"", target.display()), "/SC", "ONLOGON", "/RL", "HIGHEST"])
-        .creation_flags(NO_WINDOW)
-        .output();
+    // Primeiro apaga tudo o que versoes antigas deixaram; depois cria tudo de novo.
+    wipe_old_version_files();
+    finish_install(true);
+    let mut extra = Vec::new();
+    if let Some(p) = old_task_exe {
+        extra.push(p);
+    }
+    let n = delete_old_copies(&extra);
+    log(format!("{n} copia(s) antiga(s) apagada(s)"));
+    delete_self_later();
+    Ok(target)
+}
+
+/// Cria (ou refaz) o que a versao instalada precisa: "Iniciar com o Windows" (se `autostart`),
+/// atalhos e a entrada em "Aplicativos instalados" com a versao atual.
+pub fn finish_install(autostart: bool) {
+    let version = crate::updater::current_version();
+    let target = installed_exe();
+    if autostart {
+        let _ = Command::new("schtasks")
+            .args(["/Create", "/F", "/TN", "MoonPass", "/TR", &format!("\"{}\"", target.display()), "/SC", "ONLOGON", "/RL", "HIGHEST"])
+            .creation_flags(NO_WINDOW)
+            .output();
+    }
     shortcut(&start_menu_lnk(), &target);
     shortcut(&desktop_dir().join("MoonPass.lnk"), &target);
     reg_add("DisplayName", "REG_SZ", "MoonPass");
@@ -203,15 +257,6 @@ pub fn install(silent: bool, old_task_exe: Option<PathBuf>) -> Result<PathBuf, S
     reg_add("URLInfoAbout", "REG_SZ", "https://github.com/srmooon/MoonPass");
     reg_add("NoModify", "REG_DWORD", "1");
     reg_add("NoRepair", "REG_DWORD", "1");
-
-    let mut extra = Vec::new();
-    if let Some(p) = old_task_exe {
-        extra.push(p);
-    }
-    let n = delete_old_copies(&extra);
-    log(format!("{n} copia(s) antiga(s) apagada(s)"));
-    delete_self_later();
-    Ok(target)
 }
 
 /// Remove o MoonPass: tarefa, atalhos, registro e a pasta instalada. Mantem %APPDATA%\MoonPass

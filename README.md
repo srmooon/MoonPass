@@ -14,8 +14,10 @@ conecta, o MoonPass desliga a VPN sozinho. A call continua na sua internet norma
 
 Baixe o **`MoonPass-Setup.exe`** da [última release](https://github.com/srmooon/MoonPass/releases/latest) e abra. Ele instala em
 `C:\Program Files\MoonPass`, cria atalhos, abre junto com o Windows, aparece em "Aplicativos instalados"
-(com desinstalar) e **apaga as cópias antigas** do MoonPass espalhadas (Downloads, Área de Trabalho,
-Documentos). Só apaga arquivos que são mesmo o MoonPass (confere a identificação dentro do `.exe`).
+(com desinstalar) e **apaga tudo das versões antigas**: todos os `MoonPass.exe` velhos (em qualquer pasta do usuário,
+inclusive temporárias, e na raiz dos outros discos), atalhos antigos e configurações/logs antigos em
+`%APPDATA%\MoonPass`. Só o `.conf` (a chave da VPN) fica. Só apaga `.exe` que são mesmo o MoonPass
+(confere a identificação dentro do arquivo). Ao atualizar sozinho, faz a mesma limpeza.
 
 ## Como funciona
 

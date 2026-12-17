@@ -9,7 +9,8 @@ INSTALAR
    - instala em C:\Program Files\MoonPass;
    - cria atalho no Menu Iniciar e na Area de Trabalho;
    - abre junto com o Windows;
-   - APAGA as copias antigas do MoonPass (Downloads, Area de Trabalho, Documentos).
+   - APAGA TUDO das versoes antigas: todos os MoonPass.exe velhos (em qualquer pasta e nos
+     outros discos), atalhos velhos e as configuracoes/logs antigos. So o seu .conf fica.
 3. Na primeira vez ele pede um arquivo .conf: escolha o arquivo com o SEU nome que o srmoon te mandou.
    (Cada pessoa tem o seu .conf. Nao passe o seu pra ninguem.)
 4. Vai aparecer uma lua perto do relogio (talvez escondida na setinha ^).
