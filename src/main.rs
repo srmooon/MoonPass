@@ -56,6 +56,110 @@ fn already_running() -> bool {
     }
 }
 
+/// Outro MoonPass aberto de OUTRO arquivo (ex.: a versao antiga em Downloads, aberta pelo
+/// "Iniciar com o Windows"): fecha ele e a VPN que ele deixou, para esta versao assumir.
+/// Devolve false se o que esta aberto e este mesmo arquivo (ai so avisa e sai).
+fn take_over_old_instance() -> bool {
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
+    let me = std::process::id();
+    let my_exe = std::env::current_exe().unwrap_or_default();
+    let sys = System::new_with_specifics(
+        RefreshKind::new().with_processes(ProcessRefreshKind::new().with_exe(UpdateKind::Always).with_cmd(UpdateKind::Always)),
+    );
+    let mut killed = 0;
+    let mut old_exes: Vec<std::path::PathBuf> = Vec::new();
+    for (pid, p) in sys.processes() {
+        let name = p.name().to_string_lossy().to_lowercase();
+        if pid.as_u32() == me || !name.starts_with("moonpass") || name.contains("admin") {
+            continue;
+        }
+        if p.exe().map(|e| e == my_exe).unwrap_or(false) {
+            return false;
+        }
+        log(format!("fechando MoonPass antigo aberto: {:?} (pid {})", p.exe(), pid.as_u32()));
+        if p.kill() {
+            killed += 1;
+            if let Some(old) = p.exe() {
+                old_exes.push(old.to_path_buf());
+            }
+        }
+    }
+    // A VPN que o antigo deixou ligada (WireSock rodando o nosso perfil).
+    let profile = config::profile_path().to_string_lossy().to_lowercase();
+    for (pid, p) in sys.processes() {
+        if p.name().to_string_lossy().eq_ignore_ascii_case("wiresock-client.exe")
+            && p.cmd().iter().any(|a| a.to_string_lossy().to_lowercase().contains(&profile))
+        {
+            log(format!("fechando WireSock deixado pela versao antiga (pid {})", pid.as_u32()));
+            p.kill();
+        }
+    }
+    if killed > 0 {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        for old in &old_exes {
+            delete_old_exe(old);
+        }
+        toast("MoonPass 🌙", "Fechei e apaguei a versao antiga do MoonPass. Agora e esta que vale.");
+    }
+    true
+}
+
+/// Apaga um executavel antigo do MoonPass (nunca este, nunca o Admin, so .exe com "moonpass" no nome).
+fn delete_old_exe(old: &std::path::Path) {
+    let my_exe = std::env::current_exe().unwrap_or_default();
+    let name = old.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let same = old.to_string_lossy().eq_ignore_ascii_case(&my_exe.to_string_lossy());
+    if same || !name.starts_with("moonpass") || name.contains("admin") || !name.ends_with(".exe") || !old.is_file() {
+        return;
+    }
+    for _ in 0..10 {
+        if std::fs::remove_file(old).is_ok() {
+            log(format!("versao antiga apagada: {}", old.display()));
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    log(format!("nao consegui apagar a versao antiga: {}", old.display()));
+}
+
+/// Saida do schtasks pode vir em UTF-16.
+fn decode_text(b: &[u8]) -> String {
+    if b.len() >= 2 && (b.starts_with(&[0xFF, 0xFE]) || b.iter().skip(1).step_by(2).take(64).all(|&x| x == 0)) {
+        let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        String::from_utf8_lossy(b).to_string()
+    }
+}
+
+/// O "Iniciar com o Windows" aponta para o arquivo que estava aberto quando foi marcado.
+/// Se o MoonPass mudou de lugar ou de nome, atualiza para este arquivo.
+fn fix_autostart_path() {
+    if !autostart_enabled() {
+        return;
+    }
+    let exe = std::env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase();
+    let xml = Command::new("schtasks")
+        .args(["/Query", "/TN", TASK, "/XML"])
+        .creation_flags(discord::NO_WINDOW)
+        .output()
+        .map(|o| decode_text(&o.stdout))
+        .unwrap_or_default();
+    if !xml.to_lowercase().contains(&exe) {
+        // Caminho antigo: <Command>"C:\...\MoonPass.exe"</Command>
+        let old = xml
+            .split("<Command>")
+            .nth(1)
+            .and_then(|s| s.split("</Command>").next())
+            .map(|s| s.replace("&quot;", "").trim_matches('"').trim().to_string());
+        log(format!("iniciar com o Windows apontava para {old:?}; atualizando"));
+        set_autostart(true);
+        if let Some(old) = old {
+            delete_old_exe(std::path::Path::new(&old));
+        }
+    }
+}
+
 fn icon(color: MoonColor) -> Icon {
     Icon::from_rgba(moon_rgba(32, color), 32, 32).expect("icone")
 }
@@ -122,11 +226,12 @@ fn main() {
         updater::wait_for_pid(pid);
     }
     let just_updated = args.iter().any(|a| a == "--updated");
-    if already_running() {
+    if already_running() && !take_over_old_instance() {
         toast("MoonPass", "O MoonPass ja esta aberto — procure a lua perto do relogio.");
         return;
     }
     updater::cleanup();
+    fix_autostart_path();
     log(format!("MoonPass {} iniciado", updater::current_version()));
     if just_updated {
         toast("MoonPass 🌙 atualizado", &format!("Agora voce esta na versao {}.", updater::current_version()));
