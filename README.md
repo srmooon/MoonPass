@@ -10,6 +10,13 @@ conecta, o MoonPass desliga a VPN sozinho. A call continua na sua internet norma
 - Leve: escrito em Rust, sem navegador embutido (~2 MB, poucos MB de RAM).
 - O resto do computador (navegador, jogos) nunca passa pela VPN.
 
+## Instalar
+
+Baixe o **`MoonPass-Setup.exe`** da [última release](https://github.com/srmooon/MoonPass/releases/latest) e abra. Ele instala em
+`C:\Program Files\MoonPass`, cria atalhos, abre junto com o Windows, aparece em "Aplicativos instalados"
+(com desinstalar) e **apaga as cópias antigas** do MoonPass espalhadas (Downloads, Área de Trabalho,
+Documentos). Só apaga arquivos que são mesmo o MoonPass (confere a identificação dentro do `.exe`).
+
 ## Como funciona
 
 1. **Ligar a lua** (menu da bandeja ou atalho): o MoonPass sobe o túnel WireGuard com filtro por

@@ -8,6 +8,7 @@ mod discord;
 mod discord_log;
 mod engine;
 mod icons;
+mod installer;
 mod net;
 mod tunnel;
 mod updater;
@@ -59,7 +60,7 @@ fn already_running() -> bool {
 /// Outro MoonPass aberto de OUTRO arquivo (ex.: a versao antiga em Downloads, aberta pelo
 /// "Iniciar com o Windows"): fecha ele e a VPN que ele deixou, para esta versao assumir.
 /// Devolve false se o que esta aberto e este mesmo arquivo (ai so avisa e sai).
-fn take_over_old_instance() -> bool {
+fn take_over_old_instance(kill_same: bool) -> bool {
     use sysinfo::{ProcessRefreshKind, RefreshKind, System, UpdateKind};
     let me = std::process::id();
     let my_exe = std::env::current_exe().unwrap_or_default();
@@ -73,7 +74,7 @@ fn take_over_old_instance() -> bool {
         if pid.as_u32() == me || !name.starts_with("moonpass") || name.contains("admin") {
             continue;
         }
-        if p.exe().map(|e| e == my_exe).unwrap_or(false) {
+        if !kill_same && p.exe().map(|e| e == my_exe).unwrap_or(false) {
             return false;
         }
         log(format!("fechando MoonPass antigo aberto: {:?} (pid {})", p.exe(), pid.as_u32()));
@@ -109,7 +110,9 @@ fn delete_old_exe(old: &std::path::Path) {
     let my_exe = std::env::current_exe().unwrap_or_default();
     let name = old.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let same = old.to_string_lossy().eq_ignore_ascii_case(&my_exe.to_string_lossy());
-    if same || !name.starts_with("moonpass") || name.contains("admin") || !name.ends_with(".exe") || !old.is_file() {
+    if same || !name.starts_with("moonpass") || name.contains("admin") || !name.ends_with(".exe") || !old.is_file()
+        || installer::inside_dev_project(old) || !installer::is_moonpass_exe(old)
+    {
         return;
     }
     for _ in 0..10 {
@@ -134,6 +137,21 @@ fn decode_text(b: &[u8]) -> String {
 
 /// O "Iniciar com o Windows" aponta para o arquivo que estava aberto quando foi marcado.
 /// Se o MoonPass mudou de lugar ou de nome, atualiza para este arquivo.
+/// Arquivo que o "Iniciar com o Windows" abre hoje (se a tarefa existir).
+fn autostart_target() -> Option<std::path::PathBuf> {
+    let xml = Command::new("schtasks")
+        .args(["/Query", "/TN", TASK, "/XML"])
+        .creation_flags(discord::NO_WINDOW)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| decode_text(&o.stdout))?;
+    xml.split("<Command>")
+        .nth(1)
+        .and_then(|s| s.split("</Command>").next())
+        .map(|s| std::path::PathBuf::from(s.replace("&quot;", "").trim_matches('"').trim()))
+}
+
 fn fix_autostart_path() {
     if !autostart_enabled() {
         return;
@@ -226,7 +244,39 @@ fn main() {
         updater::wait_for_pid(pid);
     }
     let just_updated = args.iter().any(|a| a == "--updated");
-    if already_running() && !take_over_old_instance() {
+
+    // Desinstalar (pelo "Aplicativos instalados" do Windows).
+    if args.iter().any(|a| a == "--uninstall") {
+        take_over_old_instance(true);
+        installer::uninstall();
+        return;
+    }
+
+    // Fora da pasta de instalacao (MoonPass-Setup.exe, ou um MoonPass.exe velho que se atualizou
+    // sozinho em Downloads): instala, apaga as copias antigas e abre a versao instalada.
+    if !installer::running_installed() && !args.iter().any(|a| a == "--portable") {
+        let old_task = autostart_target();
+        take_over_old_instance(true);
+        match installer::install(just_updated, old_task) {
+            Ok(target) => {
+                let pid = std::process::id().to_string();
+                let flag = if just_updated { "--updated" } else { "--installed" };
+                let _ = Command::new(&target).args(["--wait-pid", &pid, flag]).spawn();
+                return;
+            }
+            Err(e) if e == "cancelado" => return,
+            Err(e) => {
+                log(format!("instalacao falhou: {e}"));
+                if !just_updated {
+                    installer::message(&format!("Nao consegui instalar o MoonPass:\n\n{e}"), false);
+                    return;
+                }
+                // Atualizacao automatica: se nao deu pra instalar, segue rodando daqui mesmo.
+            }
+        }
+    }
+
+    if already_running() && !take_over_old_instance(false) {
         toast("MoonPass", "O MoonPass ja esta aberto — procure a lua perto do relogio.");
         return;
     }
@@ -235,6 +285,9 @@ fn main() {
     log(format!("MoonPass {} iniciado", updater::current_version()));
     if just_updated {
         toast("MoonPass 🌙 atualizado", &format!("Agora voce esta na versao {}.", updater::current_version()));
+    }
+    if args.iter().any(|a| a == "--installed") {
+        toast("MoonPass 🌙 instalado", "Pronto! A lua fica perto do relogio e abre junto com o Windows.");
     }
     let settings = Settings::load();
 

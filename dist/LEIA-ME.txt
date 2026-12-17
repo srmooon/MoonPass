@@ -1,15 +1,19 @@
 MoonPass 🌙 by srmoon
 Libera o Go Live (transmitir e assistir tela) do Discord passando pela lua (Chile).
 
-PRIMEIRA VEZ
-1. Coloque o MoonPass.exe numa pasta fixa (ex.: Documentos\MoonPass).
-2. Abra o MoonPass.exe. O Windows pode avisar:
+INSTALAR
+1. Baixe o MoonPass-Setup.exe e abra.
    - "O Windows protegeu o computador": clique em "Mais informacoes" > "Executar assim mesmo".
-   - "Deseja permitir que este app faca alteracoes?": clique em "Sim" (ele precisa disso para a VPN).
-3. Ele pede um arquivo .conf: escolha o arquivo com o SEU nome que o srmoon te mandou.
+   - "Deseja permitir que este app faca alteracoes?": clique em "Sim".
+2. Confirme "Instalar o MoonPass?". Ele:
+   - instala em C:\Program Files\MoonPass;
+   - cria atalho no Menu Iniciar e na Area de Trabalho;
+   - abre junto com o Windows;
+   - APAGA as copias antigas do MoonPass (Downloads, Area de Trabalho, Documentos).
+3. Na primeira vez ele pede um arquivo .conf: escolha o arquivo com o SEU nome que o srmoon te mandou.
    (Cada pessoa tem o seu .conf. Nao passe o seu pra ninguem.)
 4. Vai aparecer uma lua perto do relogio (talvez escondida na setinha ^).
-5. Clique na lua e marque "Iniciar com o Windows" para nao precisar abrir de novo.
+   Pode apagar o MoonPass-Setup.exe depois.
 
 TODA VEZ QUE FOR USAR A TELA
 1. ANTES de entrar na call: clique na lua > "Ligar a lua" (ou use o atalho que aparece no menu).
@@ -32,5 +36,8 @@ CORES DA LUA
 ATUALIZACOES
   O MoonPass procura versao nova sozinho (ao abrir e a cada 6 horas). Quando tiver, aparece um
   aviso: clique na lua > "Atualizar para a versao ...". Ele baixa, confere e reabre sozinho.
+
+DESINSTALAR
+  Configuracoes do Windows > Aplicativos > Aplicativos instalados > MoonPass > Desinstalar.
 
 Problemas? Clique na lua > "Abrir pasta do MoonPass (logs)" e mande o arquivo moonpass.log pro srmoon.

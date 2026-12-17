@@ -149,6 +149,15 @@ fn classic_candidates() -> Vec<PathBuf> {
 fn phoenix_candidates() -> Vec<PathBuf> {
     let local = env_dir("LOCALAPPDATA");
     let mut out = Vec::new();
+    // Regra do proprio Discord (texto no Discord.exe): "Logs in <data dir>/logs". O <data dir> e
+    // %LOCALAPPDATA%\<Discord|Discord PTB|Discord Canary>-PhoenixData, ou o que estiver em
+    // LIBDISCORD_DATA_DIR; a pasta de log pode ser trocada por DISCORD_DESKTOP_LOG_DIR.
+    if let Some(d) = std::env::var_os("DISCORD_DESKTOP_LOG_DIR") {
+        out.push(PathBuf::from(d).join("libdiscord.log"));
+    }
+    if let Some(d) = std::env::var_os("LIBDISCORD_DATA_DIR") {
+        out.push(PathBuf::from(d).join(r"logs\libdiscord.log"));
+    }
     if let Ok(entries) = std::fs::read_dir(&local) {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_lowercase();
