@@ -10,6 +10,9 @@ use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+/// Segundos que a lua fica ligada sem ler o log depois de ligar (o Ctrl+R reconecta tudo).
+const HOLD_SECS: u64 = 20;
+
 pub enum Cmd {
     /// Ligar a lua e preparar o Discord.
     Enter,
@@ -56,6 +59,9 @@ pub struct Engine<F: Fn(Status)> {
     last_rearm: Option<Instant>,
     /// Telas que comecaram a conectar e ainda nao conectaram.
     streams_pending: u32,
+    /// Ate quando a lua fica ligada sem decidir nada pelo log (logo depois de ligar).
+    hold_until: Option<Instant>,
+    stream_during_hold: bool,
     last_stream_start: Option<Instant>,
 }
 
@@ -75,6 +81,8 @@ impl<F: Fn(Status)> Engine<F> {
             voice_ended_at: None,
             last_rearm: None,
             streams_pending: 0,
+            hold_until: None,
+            stream_during_hold: false,
             last_stream_start: None,
         };
         e.refresh_exit_ip();
@@ -94,6 +102,7 @@ impl<F: Fn(Status)> Engine<F> {
         log(format!("erro: {msg}"));
         self.tunnel.stop();
         self.phase = Phase::Off;
+        self.hold_until = None;
         self.send(MoonColor::Error, "Deu ruim — veja a notificacao", Some(("MoonPass: nao deu", msg)));
     }
 
@@ -122,6 +131,7 @@ impl<F: Fn(Status)> Engine<F> {
         self.tunnel.stop();
         self.phase = Phase::Off;
         self.streams_pending = 0;
+        self.hold_until = None;
     }
 
     fn enter(&mut self) {
@@ -178,6 +188,8 @@ impl<F: Fn(Status)> Engine<F> {
             // Ja estava em call: a voz ja esta no baseline, entao qualquer socket novo e a live.
             self.phase = Phase::InCall { since: Instant::now() };
         }
+        // Depois do Ctrl+R / reabrir o Discord: 20 s sem decidir pelo log.
+        self.start_hold();
         log(format!("pronto; sockets UDP iniciais do Discord: {}", self.baseline.len()));
         self.send(
             MoonColor::On,
@@ -273,6 +285,7 @@ impl<F: Fn(Status)> Engine<F> {
         let procs = discord::processes();
         self.baseline = net::udp_sockets(&procs.media);
         self.phase = Phase::InCall { since: Instant::now() };
+        self.start_hold();
         self.send(
             MoonColor::On,
             "Lua religada — feche e abra a live de novo",
@@ -280,8 +293,37 @@ impl<F: Fn(Status)> Engine<F> {
         );
     }
 
+    /// Lua acabou de ligar: segura 20 s sem decidir nada pelo log.
+    fn holding(&self) -> bool {
+        self.hold_until.map(|t| Instant::now() < t).unwrap_or(false)
+    }
+
+    fn start_hold(&mut self) {
+        self.hold_until = Some(Instant::now() + Duration::from_secs(HOLD_SECS));
+        self.stream_during_hold = false;
+        self.streams_pending = 0;
+        log(format!("lua ligada: segurando {HOLD_SECS} s sem ler o log"));
+    }
+
     fn handle_log(&mut self) {
         let events = self.logtail.poll();
+        // Nos primeiros 20 s depois de ligar a lua, o Ctrl+R faz o Discord reconectar a call e as
+        // telas que ja estavam abertas; o log mostra isso como "live conectou" e a lua desligaria cedo.
+        // Entao so anota se alguma live conectou e decide quando os 20 s acabarem.
+        if self.holding() {
+            for ev in events {
+                log(format!("log do Discord (ignorado, lua segurando): {ev:?}"));
+                match ev {
+                    LogEvent::StreamConnected(_) => self.stream_during_hold = true,
+                    LogEvent::VoiceConnected(_) => {
+                        self.voice_active = true;
+                        self.voice_ended_at = None;
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
         let tunnel_up = self.tunnel.is_up();
         for ev in events {
             log(format!("log do Discord: {ev:?}"));
@@ -347,6 +389,20 @@ impl<F: Fn(Status)> Engine<F> {
     fn tick(&mut self) {
         self.handle_log();
         let now = Instant::now();
+        if self.holding() {
+            if !self.tunnel.is_up() {
+                return self.fail("O WireSock parou sozinho. Tente ligar de novo.");
+            }
+            return;
+        }
+        if self.hold_until.take().is_some() {
+            log("fim dos 20 s: voltando a ler o log do Discord");
+            if self.stream_during_hold && matches!(self.phase, Phase::Ready { .. } | Phase::InCall { .. }) {
+                // Alguma live conectou enquanto segurava: conta os 10 s normais a partir de agora.
+                self.phase = Phase::Streaming { since: now };
+                self.send(MoonColor::On, "Live conectada pela lua...", None);
+            }
+        }
         // Saiu da call (a voz acabou e nao voltou em 10 s, entao nao foi troca de canal).
         if let Some(t) = self.voice_ended_at {
             if t.elapsed() > Duration::from_secs(10) {

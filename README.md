@@ -27,8 +27,11 @@ Documentos). Só apaga arquivos que são mesmo o MoonPass (confere a identifica�
 3. O MoonPass acompanha as conexões de mídia do Discord (a voz abre uma, cada live abre outra). Quando a
    live conecta e fica estável por alguns segundos, ele desliga o túnel.
 
-Ele espera 10 segundos sem nenhuma tela nova antes de desligar (dá pra abrir várias telas seguidas),
-e religa sozinho se uma live conectar sem passar pela lua.
+Quando a lua liga, ela fica **pelo menos 20 segundos ligada sem ler o log do Discord**: o Ctrl+R faz o
+Discord reconectar a call e as telas que já estavam abertas, e isso aparecia no log como "live nova",
+desligando a lua cedo demais. Depois dos 20 segundos ela espera **10 segundos sem nenhuma tela nova**
+antes de desligar (dá pra abrir várias telas seguidas), e religa sozinha se uma live conectar sem
+passar pela lua.
 
 **Atualização automática:** ao abrir e a cada 6 horas o MoonPass confere a release mais nova deste
 repositório; com um clique baixa o `MoonPass.exe`, confere o SHA-256 informado pelo GitHub e se reabre.
